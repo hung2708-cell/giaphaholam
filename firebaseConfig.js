@@ -1,13 +1,5 @@
 /**
  * CẤU HÌNH FIREBASE & PHÂN QUYỀN DÒNG HỌ LÂM
- * ---------------------------------------------------------------------------
- * Hướng dẫn:
- * 1. Tạo dự án trên Firebase Console (https://console.firebase.google.com/).
- * 2. Bật Authentication (Email/Password và Google) và Cloud Firestore.
- * 3. Dán thông số firebaseConfig của bạn vào bên dưới (thay thế các giá trị mẫu).
- * 4. Cập nhật danh sách ADMIN_EMAILS (và đồng bộ vào file firestore.rules).
- * 5. Khi chưa điền apiKey thật (vẫn để "YOUR_API_KEY"), ứng dụng tự động chạy
- *    ở Chế độ Cục bộ (Local Mode) với mật khẩu Admin mặc định là "1984".
  */
 
 export const firebaseConfig = {
@@ -21,23 +13,16 @@ export const firebaseConfig = {
 
 /**
  * Danh sách Email có quyền Quản trị viên (Admin):
- * Toàn quyền thêm, sửa, xóa thành viên, quản lý quyền xem
- * và hoàn tác (khôi phục) lịch sử thay đổi.
  */
 export const ADMIN_EMAILS = [
   "hung.2708@gmail.com"
 ];
 
 /**
- * Mật khẩu Admin mặc định (khi dùng chế độ cục bộ / chưa gắn Firebase)
+ * Danh sách Email thành viên được phép xem (Viewer).
+ * Để trống [] nghĩa là KHÓA toàn bộ tài khoản chỉ xem (chỉ Admin mới vào được).
  */
-export const DEFAULT_ADMIN_PASSWORD = "1984";
-
-/**
- * Mã PIN mặc định dành cho thành viên họ Lâm xem gia phả (quyền Viewer)
- * Admin có thể thay đổi trong mục Bảo mật.
- */
-export const CLAN_VIEWER_PIN = "1984";
+export const ALLOWED_VIEWER_EMAILS = [];
 
 /**
  * Thông tin chung của Gia Phả (hiển thị ở tiêu đề và trang bìa in A4)
