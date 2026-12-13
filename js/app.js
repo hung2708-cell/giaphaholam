@@ -716,10 +716,8 @@ $("btn-delete-member").addEventListener("click", async () => {
 // =============================================================================
 function updateAuthModalUI() {
   $("auth-mode-notice").textContent = isFirebaseConfigured()
-    ? "Đang kết nối Firebase Cloud. Đăng nhập bằng Email/Mật khẩu, Google hoặc Mã PIN thành viên."
-    : "Chế độ Cục bộ — Gia Phả Họ Lâm. Nhập mật khẩu Admin (mặc định: 1984) hoặc Mã PIN thành viên do Admin cấp.";
-
-  $("local-admin-login-box").classList.toggle("hidden", isFirebaseConfigured());
+    ? "Tài khoản chỉ xem đã bị khóa. Vui lòng đăng nhập bằng tài khoản Quản trị viên (Admin) hoặc email được cấp phép."
+    : "Chưa cấu hình Firebase. Vui lòng gắn khóa Firebase để đăng nhập.";
 
   if (currentState.currentUser) {
     $("auth-current-user").classList.remove("hidden");
@@ -734,17 +732,6 @@ $("btn-auth-modal").addEventListener("click", () => {
   $("auth-backdrop").classList.add("open");
 });
 $("btn-close-auth").addEventListener("click", () => $("auth-backdrop").classList.remove("open"));
-
-$("btn-login-admin-pass").addEventListener("click", async () => {
-  try {
-    await store.loginAsAdminLocal($("auth-admin-pass").value);
-    $("auth-admin-pass").value = "";
-    $("auth-backdrop").classList.remove("open");
-    showToast("Đã đăng nhập quyền Admin Họ Lâm.");
-  } catch (err) {
-    showToast(err.message);
-  }
-});
 
 $("btn-login-email").addEventListener("click", async () => {
   try {
@@ -761,17 +748,6 @@ $("btn-login-google").addEventListener("click", async () => {
     await store.loginWithGoogle();
     $("auth-backdrop").classList.remove("open");
     showToast("Đăng nhập Google thành công.");
-  } catch (err) {
-    showToast(err.message);
-  }
-});
-
-$("btn-login-pin").addEventListener("click", async () => {
-  try {
-    await store.loginWithPin($("auth-pin").value);
-    $("auth-pin").value = "";
-    $("auth-backdrop").classList.remove("open");
-    showToast("Đã xác thực thành viên xem gia phả (Viewer).");
   } catch (err) {
     showToast(err.message);
   }
@@ -845,71 +821,7 @@ function renderAuditLogs() {
   });
 }
 
-function renderAllowedViewers() {
-  const isAdmin = store.isAdmin();
-  $("admin-access-panel").classList.toggle("hidden", !isAdmin);
-  if (!isAdmin) return;
-
-  const listEl = $("allowed-viewers-list");
-  if (!currentState.allowedViewers || currentState.allowedViewers.length === 0) {
-    listEl.innerHTML = `<p style="font-size:0.84rem; color:var(--ink-muted); margin:4px 0 10px;">Chưa có thành viên nào được cấp quyền xem riêng. Bạn có thể thêm ở trên.</p>`;
-    return;
-  }
-
-  listEl.innerHTML = currentState.allowedViewers
-    .map(
-      (v) => `
-      <div class="audit-item">
-        <div>
-          <strong>${escapeHtml(v.name)}</strong>
-          <div style="font-size:0.78rem; color:var(--ink-muted);">
-            ${v.email ? `Email: ${escapeHtml(v.email)} • ` : ""}PIN: <code>${escapeHtml(v.pinCode || "—")}</code>
-          </div>
-        </div>
-        <button class="btn btn-sm btn-danger" data-remove-viewer="${escapeHtml(v.id)}">Thu hồi</button>
-      </div>
-    `
-    )
-    .join("");
-
-  listEl.querySelectorAll("[data-remove-viewer]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      store.removeAllowedViewer(btn.dataset.removeViewer);
-      renderAllowedViewers();
-      showToast("Đã thu hồi quyền xem của thành viên.");
-    });
-  });
-}
-
-$("btn-add-viewer").addEventListener("click", () => {
-  try {
-    const entry = store.addAllowedViewer({
-      name: $("viewer-name").value,
-      email: $("viewer-email").value,
-      pinCode: $("viewer-pin").value
-    });
-    $("viewer-name").value = "";
-    $("viewer-email").value = "";
-    $("viewer-pin").value = "";
-    renderAllowedViewers();
-    showToast(`Đã cấp quyền xem cho ${entry.name}.`);
-  } catch (err) {
-    showToast(err.message);
-  }
-});
-
-$("btn-change-admin-pass").addEventListener("click", () => {
-  try {
-    store.updateAdminPassword($("new-admin-pass").value);
-    $("new-admin-pass").value = "";
-    showToast("Đã cập nhật mật khẩu Admin mới.");
-  } catch (err) {
-    showToast(err.message);
-  }
-});
-
 $("btn-security-modal").addEventListener("click", () => {
-  renderAllowedViewers();
   renderAuditLogs();
   $("security-backdrop").classList.add("open");
 });
