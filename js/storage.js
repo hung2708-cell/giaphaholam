@@ -1,32 +1,27 @@
 /**
  * LỚP LƯU TRỮ, XÁC THỰC, PHÂN QUYỀN & NHẬT KÝ THAY ĐỔI (AUDIT LOG)
- * Hỗ trợ song song Firebase Auth + Firestore (khi đã cấu hình)
- * và Chế độ Cục bộ (Local Mode) với mật khẩu Admin mặc định "1984".
+ * Đã khóa tài khoản chỉ xem (Viewer) và bỏ mật khẩu mặc định.
+ * Chỉ Admin (hung.2708@gmail.com) hoặc email được cấp phép mới có quyền truy cập.
  */
 
 import {
   firebaseConfig,
   ADMIN_EMAILS,
-  DEFAULT_ADMIN_PASSWORD,
-  CLAN_VIEWER_PIN,
+  ALLOWED_VIEWER_EMAILS,
   isFirebaseConfigured
 } from "../firebaseConfig.js";
 import { SAMPLE_MEMBERS } from "./sampleData.js";
 
 const LS_MEMBERS_KEY = "giapha_lam_v2_members";
 const LS_AUDIT_KEY = "giapha_lam_v2_audit";
-const LS_SESSION_KEY = "giapha_lam_v2_session";
-const LS_ACCESS_KEY = "giapha_lam_v2_access";
 
 class GiaPhaStore {
   constructor() {
     this.useFirebase = isFirebaseConfigured();
     this.members = [];
     this.auditLogs = [];
-    this.allowedViewers = []; // [{ id, name, email, pinCode, addedAt }]
-    this.adminPassword = DEFAULT_ADMIN_PASSWORD;
-    this.viewerPin = CLAN_VIEWER_PIN;
-    this.currentUser = null; // { email, displayName, role: "admin" | "viewer", authType }
+    this.currentUser = null;
+    this.lastError = null;
     this.listeners = new Set();
     this.fb = null;
   }
@@ -41,7 +36,6 @@ class GiaPhaStore {
       fn({
         members: this.members,
         auditLogs: this.auditLogs,
-        allowedViewers: this.allowedViewers,
         currentUser: this.currentUser,
         useFirebase: this.useFirebase,
         lastError: this.lastError || null
@@ -63,10 +57,10 @@ class GiaPhaStore {
     if (ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(normalized)) {
       return "admin";
     }
-    if (this.allowedViewers.some((v) => v.email && v.email.toLowerCase() === normalized)) {
+    if (ALLOWED_VIEWER_EMAILS.map((e) => e.toLowerCase()).includes(normalized)) {
       return "viewer";
     }
-    return this.useFirebase ? "viewer" : null;
+    return null;
   }
 
   async init() {
@@ -77,9 +71,6 @@ class GiaPhaStore {
     }
   }
 
-  // ===========================================================================
-  // LOCAL MODE (LOCALSTORAGE)
-  // ===========================================================================
   initLocal() {
     const rawMembers = localStorage.getItem(LS_MEMBERS_KEY);
     if (rawMembers) {
@@ -90,9 +81,7 @@ class GiaPhaStore {
       }
     } else {
       this.members = structuredClone(SAMPLE_MEMBERS);
-      localStorage.setItem(LS_MEMBERS_KEY, JSON.stringify(this.members));
     }
-
     const rawAudit = localStorage.getItem(LS_AUDIT_KEY);
     if (rawAudit) {
       try {
@@ -101,42 +90,13 @@ class GiaPhaStore {
         this.auditLogs = [];
       }
     }
-
-    const rawAccess = localStorage.getItem(LS_ACCESS_KEY);
-    if (rawAccess) {
-      try {
-        const parsed = JSON.parse(rawAccess);
-        this.adminPassword = parsed.adminPassword || DEFAULT_ADMIN_PASSWORD;
-        this.viewerPin = parsed.viewerPin || CLAN_VIEWER_PIN;
-        this.allowedViewers = Array.isArray(parsed.allowedViewers) ? parsed.allowedViewers : [];
-      } catch {
-        this.allowedViewers = [];
-      }
-    }
-
-    const rawSession = localStorage.getItem(LS_SESSION_KEY);
-    if (rawSession) {
-      try {
-        this.currentUser = JSON.parse(rawSession);
-      } catch {
-        this.currentUser = null;
-      }
-    }
-
+    this.currentUser = null;
     this.notify();
   }
 
   saveLocalState() {
     localStorage.setItem(LS_MEMBERS_KEY, JSON.stringify(this.members));
     localStorage.setItem(LS_AUDIT_KEY, JSON.stringify(this.auditLogs));
-    localStorage.setItem(
-      LS_ACCESS_KEY,
-      JSON.stringify({
-        adminPassword: this.adminPassword,
-        viewerPin: this.viewerPin,
-        allowedViewers: this.allowedViewers
-      })
-    );
   }
 
   // ===========================================================================
@@ -155,14 +115,24 @@ class GiaPhaStore {
 
     this.fb = { app, auth, db, authMod, fsMod };
 
-    // Xử lý kết quả nếu người dùng vừa quay lại từ signInWithRedirect
     authMod.getRedirectResult(auth).catch((err) => {
       console.warn("Redirect auth error:", err);
     });
 
     authMod.onAuthStateChanged(auth, async (user) => {
       if (user) {
-        const role = this.resolveRoleByEmail(user.email) || "viewer";
+        const role = this.resolveRoleByEmail(user.email);
+        if (!role) {
+          // Tài khoản chỉ xem đã bị khóa -> đăng xuất ngay
+          await authMod.signOut(auth);
+          this.currentUser = null;
+          this.members = [];
+          this.auditLogs = [];
+          this.lastError = `Tài khoản ${user.email} không có quyền truy cập (tài khoản chỉ xem đã bị khóa).`;
+          this.notify();
+          return;
+        }
+
         this.currentUser = {
           email: user.email,
           displayName: user.displayName || user.email,
@@ -171,6 +141,7 @@ class GiaPhaStore {
         };
         this.lastError = null;
         this.notify();
+
         try {
           await this.loadFromFirestore();
         } catch (err) {
@@ -182,7 +153,6 @@ class GiaPhaStore {
         this.currentUser = null;
         this.members = [];
         this.auditLogs = [];
-        this.lastError = null;
         this.notify();
       }
     });
@@ -214,93 +184,30 @@ class GiaPhaStore {
   // ===========================================================================
   // AUTHENTICATION ACTIONS
   // ===========================================================================
-  async loginAsAdminLocal(password) {
-    if (String(password) !== String(this.adminPassword)) {
-      throw new Error("Mật khẩu Admin không chính xác.");
-    }
-    this.currentUser = {
-      email: ADMIN_EMAILS[0] || "admin@giaphaholam.vn",
-      displayName: "Quản trị viên Họ Lâm (Admin)",
-      role: "admin",
-      authType: "local-admin"
-    };
-    localStorage.setItem(LS_SESSION_KEY, JSON.stringify(this.currentUser));
-    this.notify();
-  }
-
   async loginWithEmail(email, password) {
-    if (this.useFirebase) {
-      await this.fb.authMod.signInWithEmailAndPassword(this.fb.auth, email, password);
-      return;
+    if (!this.useFirebase) {
+      throw new Error("Ứng dụng yêu cầu cấu hình Firebase để đăng nhập.");
     }
-
-    const normalized = String(email || "").trim().toLowerCase();
-    const isAdminEmail = !normalized || ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(normalized);
-
-    if (isAdminEmail && String(password) === String(this.adminPassword)) {
-      await this.loginAsAdminLocal(password);
-      return;
-    }
-
-    const allowed = this.allowedViewers.find(
-      (v) =>
-        (v.email && v.email.toLowerCase() === normalized) &&
-        (!v.pinCode || String(v.pinCode) === String(password))
-    );
-    if (allowed) {
-      this.currentUser = {
-        email: allowed.email,
-        displayName: `${allowed.name} (Thành viên)`,
-        role: "viewer",
-        authType: "local-viewer"
-      };
-      localStorage.setItem(LS_SESSION_KEY, JSON.stringify(this.currentUser));
-      this.notify();
-      return;
-    }
-
-    throw new Error("Email chưa được Admin cấp quyền hoặc mật khẩu không đúng.");
+    await this.fb.authMod.signInWithEmailAndPassword(this.fb.auth, email, password);
   }
 
   async loginWithGoogle() {
-    if (this.useFirebase) {
-      const provider = new this.fb.authMod.GoogleAuthProvider();
-      try {
-        await this.fb.authMod.signInWithPopup(this.fb.auth, provider);
-      } catch (err) {
-        if (
-          err?.code === "auth/popup-blocked" ||
-          err?.code === "auth/operation-not-supported-in-this-environment"
-        ) {
-          await this.fb.authMod.signInWithRedirect(this.fb.auth, provider);
-          return;
-        }
-        throw err;
-      }
-      return;
-    }
-    throw new Error("Đăng nhập Google khả dụng khi đã kết nối cấu hình Firebase.");
-  }
-
-  async loginWithPin(pin) {
-    const cleanPin = String(pin || "").trim();
-    const matchedViewer = this.allowedViewers.find((v) => v.pinCode && v.pinCode === cleanPin);
-    const matchesGlobalPin = cleanPin && cleanPin === String(this.viewerPin);
-
-    if (!matchedViewer && !matchesGlobalPin) {
-      throw new Error("Mã PIN dòng họ không chính xác hoặc chưa được Admin cấp.");
-    }
-
-    this.currentUser = {
-      email: matchedViewer?.email || "viewer@giaphaholam.vn",
-      displayName: matchedViewer ? `${matchedViewer.name} (Thành viên)` : "Thành viên Họ Lâm (Viewer)",
-      role: "viewer",
-      authType: "pin"
-    };
     if (!this.useFirebase) {
-      localStorage.setItem(LS_SESSION_KEY, JSON.stringify(this.currentUser));
+      throw new Error("Đăng nhập Google khả dụng khi đã kết nối cấu hình Firebase.");
     }
-    this.notify();
+    const provider = new this.fb.authMod.GoogleAuthProvider();
+    try {
+      await this.fb.authMod.signInWithPopup(this.fb.auth, provider);
+    } catch (err) {
+      if (
+        err?.code === "auth/popup-blocked" ||
+        err?.code === "auth/operation-not-supported-in-this-environment"
+      ) {
+        await this.fb.authMod.signInWithRedirect(this.fb.auth, provider);
+        return;
+      }
+      throw err;
+    }
   }
 
   async logout() {
@@ -308,45 +215,7 @@ class GiaPhaStore {
       await this.fb.authMod.signOut(this.fb.auth);
     }
     this.currentUser = null;
-    localStorage.removeItem(LS_SESSION_KEY);
-    this.notify();
-  }
-
-  // ===========================================================================
-  // ADMIN ACCESS MANAGEMENT (THÊM THÀNH VIÊN ĐƯỢC PHÉP XEM & ĐỔI MẬT KHẨU)
-  // ===========================================================================
-  addAllowedViewer({ name, email, pinCode }) {
-    this.assertAdmin();
-    if (!name || (!email && !pinCode)) {
-      throw new Error("Vui lòng nhập tên và ít nhất Email hoặc Mã PIN riêng.");
-    }
-    const entry = {
-      id: "vw_" + Date.now(),
-      name: name.trim(),
-      email: (email || "").trim().toLowerCase(),
-      pinCode: (pinCode || "").trim(),
-      addedAt: new Date().toISOString()
-    };
-    this.allowedViewers.unshift(entry);
-    this.saveLocalState();
-    this.notify();
-    return entry;
-  }
-
-  removeAllowedViewer(id) {
-    this.assertAdmin();
-    this.allowedViewers = this.allowedViewers.filter((v) => v.id !== id);
-    this.saveLocalState();
-    this.notify();
-  }
-
-  updateAdminPassword(newPassword) {
-    this.assertAdmin();
-    if (!newPassword || String(newPassword).length < 4) {
-      throw new Error("Mật khẩu Admin phải có ít nhất 4 ký tự.");
-    }
-    this.adminPassword = String(newPassword);
-    this.saveLocalState();
+    this.lastError = null;
     this.notify();
   }
 
