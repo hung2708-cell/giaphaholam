@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#FAF6F0"/>
+  <rect x="24" y="24" width="464" height="464" rx="76" fill="none" stroke="#C59B27" stroke-width="12"/>
+  <rect x="44" y="44" width="424" height="424" rx="60" fill="none" stroke="#8B261D" stroke-width="6"/>
+  <!-- Stylized ancestral tree & seal -->
+  <circle cx="256" cy="140" r="44" fill="#8B261D"/>
+  <circle cx="256" cy="140" r="34" fill="none" stroke="#C59B27" stroke-width="3"/>
+  <path d="M256 184 V256 M256 232 H152 V288 M256 232 H360 V288" stroke="#2C1E16" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <circle cx="152" cy="320" r="34" fill="#2C1E16"/>
+  <circle cx="360" cy="320" r="34" fill="#2C1E16"/>
+  <circle cx="152" cy="320" r="24" fill="none" stroke="#C59B27" stroke-width="3"/>
+  <circle cx="360" cy="320" r="24" fill="none" stroke="#C59B27" stroke-width="3"/>
+  <text x="256" y="428" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="52" fill="#8B261D" letter-spacing="4">GIA PHẢ</text>
+</svg>

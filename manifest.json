@@ -1,0 +1,19 @@
+{
+  "name": "Gia Phả Việt Nam — Lưu Truyền Hậu Thế",
+  "short_name": "Gia Phả VN",
+  "description": "Ứng dụng quản lý Gia Phả Gia Đình Việt Nam chuẩn mực, hỗ trợ sơ đồ cây, lịch Âm-Dương, tra cứu xưng hô và bảo mật đám mây.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FAF6F0",
+  "theme_color": "#8B261D",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
