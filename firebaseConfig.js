@@ -7,7 +7,6 @@
  * 3. Dán thông số firebaseConfig của bạn vào bên dưới (thay thế các giá trị mẫu).
  * 4. Cập nhật danh sách ADMIN_EMAILS (và đồng bộ vào file firestore.rules).
  * 5. Khi chưa điền apiKey thật (vẫn để "YOUR_API_KEY"), ứng dụng tự động chạy
- *    ở Chế độ Cục bộ (Local Mode) với mật khẩu Admin mặc định là "1984".
  */
 
 export const firebaseConfig = {
