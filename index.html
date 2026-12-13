@@ -334,35 +334,17 @@
           <button id="btn-logout" class="btn btn-sm btn-danger" style="margin-top:8px;">Đăng xuất</button>
         </div>
 
-        <div id="local-admin-login-box" style="margin-bottom: 14px; padding: 12px; background: var(--bg-paper-alt); border-radius: 8px; border: 1px solid var(--gold-border);">
-          <div style="font-size:0.86rem; font-weight:700; color:var(--son-red); margin-bottom:6px;">👑 Đăng nhập Quản trị viên (Admin)</div>
-          <div style="display:flex; gap:8px;">
-            <input id="auth-admin-pass" class="input" type="password" placeholder="Nhập mật khẩu Admin (mặc định: 1984)" />
-            <button id="btn-login-admin-pass" class="btn btn-primary">Vào Admin</button>
-          </div>
-        </div>
-
         <div class="form-group" style="margin-bottom: 12px;">
-          <label for="auth-email">Đăng nhập bằng Email (Thành viên / Firebase)</label>
-          <input id="auth-email" class="input" type="email" placeholder="ten@email.com" />
+          <label for="auth-email">Đăng nhập bằng Email (Firebase)</label>
+          <input id="auth-email" class="input" type="email" placeholder="hung.2708@gmail.com" />
         </div>
         <div class="form-group" style="margin-bottom: 12px;">
-          <label for="auth-password">Mật khẩu / Mã PIN cá nhân</label>
+          <label for="auth-password">Mật khẩu</label>
           <input id="auth-password" class="input" type="password" placeholder="••••••" />
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
           <button id="btn-login-email" class="btn btn-primary" style="flex:1;">Đăng nhập Email</button>
-          <button id="btn-login-google" class="btn" style="flex:1;">Google</button>
-        </div>
-
-        <hr style="border:none; border-top:1px dashed var(--border-subtle); margin:14px 0;" />
-
-        <div class="form-group" style="margin-bottom: 4px;">
-          <label for="auth-pin">Hoặc nhập Mã PIN Thành Viên (Chỉ xem — Viewer)</label>
-          <div style="display:flex; gap:8px;">
-            <input id="auth-pin" class="input" type="password" placeholder="Nhập mã PIN do Admin cấp..." />
-            <button id="btn-login-pin" class="btn btn-gold">Xem gia phả</button>
-          </div>
+          <button id="btn-login-google" class="btn btn-gold" style="flex:1;">Đăng nhập Google</button>
         </div>
       </div>
     </div>
@@ -376,28 +358,6 @@
         <button id="btn-close-security" class="btn btn-sm">✕</button>
       </div>
       <div class="modal-body">
-        <div id="admin-access-panel" class="hidden" style="margin-bottom: 20px;">
-          <h4 class="serif" style="color: var(--son-red); margin-bottom: 8px;">👥 Thành Viên Được Phép Xem Gia Phả (Viewer)</h4>
-          <p style="font-size:0.84rem; color: var(--ink-secondary); margin-top:0;">
-            Admin thêm thành viên trong họ để cấp quyền xem cây phả đồ (thông tin nhạy cảm của người còn sống vẫn được che <code>***</code>).
-          </p>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:10px;">
-            <input id="viewer-name" class="input" placeholder="Họ tên thành viên *" />
-            <input id="viewer-email" class="input" type="email" placeholder="Email (tùy chọn)" />
-            <input id="viewer-pin" class="input" placeholder="Mã PIN riêng *" />
-            <button id="btn-add-viewer" class="btn btn-primary">+ Cấp quyền xem</button>
-          </div>
-          <div id="allowed-viewers-list" style="margin-bottom: 14px;"></div>
-
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:10px; background:var(--bg-paper-alt); border-radius:8px; border:1px solid var(--border-subtle);">
-            <label for="new-admin-pass" style="font-size:0.84rem; font-weight:600;">🔑 Đổi mật khẩu Admin:</label>
-            <input id="new-admin-pass" class="input" type="password" placeholder="Mật khẩu mới (tối thiểu 4 ký tự)" style="flex:1 1 180px;" />
-            <button id="btn-change-admin-pass" class="btn btn-sm btn-gold">Cập nhật mật khẩu</button>
-          </div>
-        </div>
-
-        <hr style="border:none; border-top:1px solid var(--border-subtle); margin:16px 0;" />
-
         <div style="margin-bottom: 20px;">
           <h4 class="serif" style="color: var(--son-red); margin-bottom: 8px;">🔒 Sao Lưu &amp; Khôi Phục Cục Bộ (AES-GCM 256-bit)</h4>
           <p style="font-size:0.84rem; color: var(--ink-secondary); margin-top:0;">
