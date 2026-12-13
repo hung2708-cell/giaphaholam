@@ -84,15 +84,25 @@ function renderHeaderAndPermissions() {
   const badge = $("role-badge");
   const label = $("role-label");
 
+  const authBtn = $("btn-auth-modal");
   if (!currentState.currentUser) {
     badge.className = "role-pill viewer";
     label.textContent = "Chưa đăng nhập";
+    authBtn.textContent = "👤 Đăng nhập";
   } else if (isAdmin) {
     badge.className = "role-pill admin";
     label.textContent = currentState.useFirebase ? "Admin (Cloud)" : "Admin (Dùng thử)";
+    const shortName = (currentState.currentUser.displayName || currentState.currentUser.email).split("@")[0];
+    authBtn.textContent = `👤 ${shortName}`;
   } else {
     badge.className = "role-pill viewer";
     label.textContent = "Viewer (Chỉ xem)";
+    const shortName = (currentState.currentUser.displayName || currentState.currentUser.email).split("@")[0];
+    authBtn.textContent = `👤 ${shortName}`;
+  }
+
+  if (currentState.lastError) {
+    showToast(`Lỗi Firestore: ${currentState.lastError}`);
   }
 
   $("btn-add-member-tree").classList.toggle("hidden", !isAdmin);
