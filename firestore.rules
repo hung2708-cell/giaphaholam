@@ -3,8 +3,9 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // =========================================================================
-    // HÀM KIỂM TRA XÁC THỰC & PHÂN QUYỀN ADMIN
-    // Lưu ý: Cập nhật danh sách email Admin bên dưới khớp với firebaseConfig.js
+    // HÀM KIỂM TRA XÁC THỰC & PHÂN QUYỀN
+    // Tài khoản chỉ xem (Viewer) mặc định ĐÃ BỊ KHÓA.
+    // Chỉ Admin hoặc email được Admin thêm vào ALLOWED_VIEWER_EMAILS mới được đọc.
     // =========================================================================
     function isAuthenticated() {
       return request.auth != null;
@@ -14,40 +15,33 @@ service cloud.firestore {
       return isAuthenticated()
         && request.auth.token.email != null
         && request.auth.token.email in [
-          "admin@giaphaholam.vn"
+          "hung.2708@gmail.com"
         ];
     }
 
-    // =========================================================================
-    // BỘ SƯU TẬP THÀNH VIÊN GIA PHẢ (members)
-    // - Chỉ cho phép ĐỌC khi đã đăng nhập (Authenticated).
-    // - Chỉ cho phép GHI (tạo, sửa, xóa) khi là Admin.
-    // =========================================================================
+    function isAllowedViewer() {
+      return isAuthenticated()
+        && request.auth.token.email != null
+        && request.auth.token.email in [
+          // Để trống để khóa toàn bộ tài khoản chỉ xem
+        ];
+    }
+
     match /members/{memberId} {
-      allow read: if isAuthenticated();
+      allow read: if isAdmin() || isAllowedViewer();
       allow create, update, delete: if isAdmin();
     }
 
-    // =========================================================================
-    // NHẬT KÝ THAY ĐỔI (audit_logs)
-    // - Cho phép người dùng đã đăng nhập đọc lịch sử (hoặc chỉ Admin nếu muốn).
-    // - Chỉ Admin mới được ghi bản ghi audit mới hoặc khôi phục.
-    // =========================================================================
     match /audit_logs/{logId} {
-      allow read: if isAdmin();
-      allow create: if isAdmin();
-      allow update, delete: if false; // Không cho phép sửa/xóa lịch sử kiểm toán
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
     }
 
-    // =========================================================================
-    // CẤU HÌNH DÒNG HỌ (settings)
-    // =========================================================================
     match /settings/{docId} {
-      allow read: if isAuthenticated();
+      allow read: if isAdmin() || isAllowedViewer();
       allow write: if isAdmin();
     }
 
-    // Chặn toàn bộ các collection khác theo mặc định
     match /{document=**} {
       allow read, write: if false;
     }
