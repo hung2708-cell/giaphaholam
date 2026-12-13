@@ -640,20 +640,42 @@ $("f-avatarFile").addEventListener("change", (e) => {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
-    $("f-avatarUrl").value = String(reader.result || "");
-    showToast("Đã tải ảnh chân dung lên biểu mẫu.");
+    const img = new Image();
+    img.onload = () => {
+      const maxSize = 220;
+      const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      $("f-avatarUrl").value = canvas.toDataURL("image/jpeg", 0.82);
+      showToast("Đã tải và nén ảnh chân dung lên biểu mẫu.");
+    };
+    img.src = String(reader.result || "");
   };
   reader.readAsDataURL(file);
 });
 
-$("member-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
+async function handleSaveMember(e) {
+  if (e) e.preventDefault();
+  const fullName = $("f-fullName").value.trim();
+  if (!fullName) {
+    showToast("Vui lòng nhập Họ và tên thành viên.");
+    $("f-fullName").focus();
+    return;
+  }
+
+  const saveBtn = $("btn-save-member");
+  saveBtn.disabled = true;
+  saveBtn.textContent = "⏳ Đang lưu...";
+
   try {
     const isLiving = $("f-isLiving").value === "true";
     const spouseId = $("f-spouseId").value;
     const payload = {
       id: $("f-id").value || undefined,
-      fullName: $("f-fullName").value.trim(),
+      fullName,
       tabooName: $("f-tabooName").value.trim(),
       generation: Number($("f-generation").value) || 1,
       branch: $("f-branch").value.trim() || "Chi Gốc",
@@ -682,8 +704,22 @@ $("member-form").addEventListener("submit", async (e) => {
     showToast(`Đã lưu hồ sơ ${saved.fullName}.`);
     openMemberDrawer(saved.id);
   } catch (err) {
-    showToast(err.message || "Lỗi khi lưu hồ sơ.");
+    console.error("Save member error:", err);
+    const msg = err?.code === "permission-denied"
+      ? "Lỗi quyền Firestore: Hãy dán firestore.rules vào Firebase Console → Firestore → Security và bấm Publish."
+      : (err?.message || "Lỗi không xác định khi lưu hồ sơ.");
+    showToast(msg);
+    alert(msg);
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = "💾 Lưu hồ sơ";
   }
+}
+
+$("member-form").addEventListener("submit", handleSaveMember);
+$("btn-save-member").addEventListener("click", (e) => {
+  e.preventDefault();
+  handleSaveMember(e);
 });
 
 $("btn-add-member-tree").addEventListener("click", () => openMemberForm(null));
