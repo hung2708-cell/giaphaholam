@@ -43,7 +43,8 @@ class GiaPhaStore {
         auditLogs: this.auditLogs,
         allowedViewers: this.allowedViewers,
         currentUser: this.currentUser,
-        useFirebase: this.useFirebase
+        useFirebase: this.useFirebase,
+        lastError: this.lastError || null
       });
     }
   }
@@ -154,6 +155,11 @@ class GiaPhaStore {
 
     this.fb = { app, auth, db, authMod, fsMod };
 
+    // Xử lý kết quả nếu người dùng vừa quay lại từ signInWithRedirect
+    authMod.getRedirectResult(auth).catch((err) => {
+      console.warn("Redirect auth error:", err);
+    });
+
     authMod.onAuthStateChanged(auth, async (user) => {
       if (user) {
         const role = this.resolveRoleByEmail(user.email) || "viewer";
@@ -163,11 +169,20 @@ class GiaPhaStore {
           role,
           authType: "firebase"
         };
-        await this.loadFromFirestore();
+        this.lastError = null;
+        this.notify();
+        try {
+          await this.loadFromFirestore();
+        } catch (err) {
+          console.error("Firestore load error:", err);
+          this.lastError = err?.message || "Không thể đọc dữ liệu Firestore (kiểm tra Rules).";
+          this.notify();
+        }
       } else {
         this.currentUser = null;
         this.members = [];
         this.auditLogs = [];
+        this.lastError = null;
         this.notify();
       }
     });
@@ -179,12 +194,17 @@ class GiaPhaStore {
     this.members = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
     if (this.isAdmin()) {
-      const q = fsMod.query(
-        fsMod.collection(db, "audit_logs"),
-        fsMod.orderBy("timestamp", "desc")
-      );
-      const logSnap = await fsMod.getDocs(q);
-      this.auditLogs = logSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      try {
+        const q = fsMod.query(
+          fsMod.collection(db, "audit_logs"),
+          fsMod.orderBy("timestamp", "desc")
+        );
+        const logSnap = await fsMod.getDocs(q);
+        this.auditLogs = logSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      } catch (auditErr) {
+        console.warn("Audit log read skipped:", auditErr);
+        this.auditLogs = [];
+      }
     } else {
       this.auditLogs = [];
     }
@@ -245,7 +265,18 @@ class GiaPhaStore {
   async loginWithGoogle() {
     if (this.useFirebase) {
       const provider = new this.fb.authMod.GoogleAuthProvider();
-      await this.fb.authMod.signInWithPopup(this.fb.auth, provider);
+      try {
+        await this.fb.authMod.signInWithPopup(this.fb.auth, provider);
+      } catch (err) {
+        if (
+          err?.code === "auth/popup-blocked" ||
+          err?.code === "auth/operation-not-supported-in-this-environment"
+        ) {
+          await this.fb.authMod.signInWithRedirect(this.fb.auth, provider);
+          return;
+        }
+        throw err;
+      }
       return;
     }
     throw new Error("Đăng nhập Google khả dụng khi đã kết nối cấu hình Firebase.");
