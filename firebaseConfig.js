@@ -24,7 +24,7 @@ export const firebaseConfig = {
  * và hoàn tác (khôi phục) lịch sử thay đổi.
  */
 export const ADMIN_EMAILS = [
-  "admin@giaphaholam.vn"
+  "hung.2708@gmail.com"
 ];
 
 /**
