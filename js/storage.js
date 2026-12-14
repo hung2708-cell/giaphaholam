@@ -111,7 +111,14 @@ class GiaPhaStore {
 
     const app = appMod.initializeApp(firebaseConfig);
     const auth = authMod.getAuth(app);
-    const db = fsMod.getFirestore(app);
+    let db;
+    try {
+      db = fsMod.initializeFirestore(app, {
+        experimentalAutoDetectLongPolling: true
+      });
+    } catch {
+      db = fsMod.getFirestore(app);
+    }
 
     this.fb = { app, auth, db, authMod, fsMod };
 
@@ -228,6 +235,15 @@ class GiaPhaStore {
     }
   }
 
+  withTimeout(promise, ms = 12000, label = "Kết nối máy chủ Firestore quá thời gian") {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error(`${label}. Vui lòng kiểm tra mạng hoặc Firestore Security Rules.`)), ms)
+      )
+    ]);
+  }
+
   async recordAudit(action, targetId, targetName, beforeData, afterData) {
     const logEntry = {
       id: "log_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -242,8 +258,16 @@ class GiaPhaStore {
     };
 
     if (this.useFirebase) {
-      const { db, fsMod } = this.fb;
-      await fsMod.setDoc(fsMod.doc(db, "audit_logs", logEntry.id), logEntry);
+      try {
+        const { db, fsMod } = this.fb;
+        await this.withTimeout(
+          fsMod.setDoc(fsMod.doc(db, "audit_logs", logEntry.id), logEntry),
+          8000,
+          "Ghi nhật ký thay đổi quá thời gian"
+        );
+      } catch (err) {
+        console.warn("Audit log write skipped:", err);
+      }
     }
     this.auditLogs.unshift(logEntry);
   }
@@ -258,7 +282,11 @@ class GiaPhaStore {
 
     if (this.useFirebase) {
       const { db, fsMod } = this.fb;
-      await fsMod.setDoc(fsMod.doc(db, "members", id), clean);
+      await this.withTimeout(
+        fsMod.setDoc(fsMod.doc(db, "members", id), clean),
+        12000,
+        "Lưu thành viên lên Firestore quá thời gian"
+      );
     }
 
     if (isUpdate) {
