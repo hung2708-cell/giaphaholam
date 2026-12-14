@@ -1,7 +1,7 @@
 /**
  * LỚP LƯU TRỮ, XÁC THỰC, PHÂN QUYỀN & NHẬT KÝ THAY ĐỔI (AUDIT LOG)
- * Đã khóa tài khoản chỉ xem (Viewer) và bỏ mật khẩu mặc định.
- * Chỉ Admin (hung.2708@gmail.com) hoặc email được cấp phép mới có quyền truy cập.
+ * - Firebase Auth (Email/Google)
+ * - Firestore REST API với ID Token (tránh treo WebChannel/offline queue, phản hồi lỗi tức thì)
  */
 
 import {
@@ -14,6 +14,59 @@ import { SAMPLE_MEMBERS } from "./sampleData.js";
 
 const LS_MEMBERS_KEY = "giapha_lam_v2_members";
 const LS_AUDIT_KEY = "giapha_lam_v2_audit";
+
+function toFsValue(val) {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === "boolean") return { booleanValue: val };
+  if (typeof val === "number") {
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  if (typeof val === "string") return { stringValue: val };
+  if (Array.isArray(val)) {
+    return { arrayValue: { values: val.map((v) => toFsValue(v)) } };
+  }
+  if (typeof val === "object") {
+    const fields = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v !== undefined) fields[k] = toFsValue(v);
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+function fromFsValue(v) {
+  if (!v || "nullValue" in v) return null;
+  if ("booleanValue" in v) return Boolean(v.booleanValue);
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return Number(v.doubleValue);
+  if ("stringValue" in v) return v.stringValue;
+  if ("arrayValue" in v) {
+    return Array.isArray(v.arrayValue?.values)
+      ? v.arrayValue.values.map((item) => fromFsValue(item))
+      : [];
+  }
+  if ("mapValue" in v) {
+    return fromFsFields(v.mapValue?.fields || {});
+  }
+  return null;
+}
+
+function toFsFields(obj) {
+  const fields = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) fields[k] = toFsValue(v);
+  }
+  return fields;
+}
+
+function fromFsFields(fields = {}) {
+  const obj = {};
+  for (const [k, v] of Object.entries(fields)) {
+    obj[k] = fromFsValue(v);
+  }
+  return obj;
+}
 
 class GiaPhaStore {
   constructor() {
@@ -100,27 +153,17 @@ class GiaPhaStore {
   }
 
   // ===========================================================================
-  // FIREBASE MODE (CDN MODULAR SDK v10)
+  // FIREBASE AUTH + FIRESTORE REST API
   // ===========================================================================
   async initFirebase() {
-    const [appMod, authMod, fsMod] = await Promise.all([
+    const [appMod, authMod] = await Promise.all([
       import("https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js"),
-      import("https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js"),
-      import("https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js")
+      import("https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js")
     ]);
 
     const app = appMod.initializeApp(firebaseConfig);
     const auth = authMod.getAuth(app);
-    let db;
-    try {
-      db = fsMod.initializeFirestore(app, {
-        experimentalAutoDetectLongPolling: true
-      });
-    } catch {
-      db = fsMod.getFirestore(app);
-    }
-
-    this.fb = { app, auth, db, authMod, fsMod };
+    this.fb = { app, auth, authMod };
 
     authMod.getRedirectResult(auth).catch((err) => {
       console.warn("Redirect auth error:", err);
@@ -130,7 +173,6 @@ class GiaPhaStore {
       if (user) {
         const role = this.resolveRoleByEmail(user.email);
         if (!role) {
-          // Tài khoản chỉ xem đã bị khóa -> đăng xuất ngay
           await authMod.signOut(auth);
           this.currentUser = null;
           this.members = [];
@@ -153,7 +195,7 @@ class GiaPhaStore {
           await this.loadFromFirestore();
         } catch (err) {
           console.error("Firestore load error:", err);
-          this.lastError = err?.message || "Không thể đọc dữ liệu Firestore (kiểm tra Rules).";
+          this.lastError = err?.message || "Không thể đọc dữ liệu Firestore.";
           this.notify();
         }
       } else {
@@ -165,19 +207,65 @@ class GiaPhaStore {
     });
   }
 
+  async fsRequest(path, { method = "GET", body = null } = {}) {
+    const user = this.fb?.auth?.currentUser;
+    if (!user) throw new Error("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.");
+    const token = await user.getIdToken();
+    const baseUrl = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+
+    try {
+      const res = await fetch(`${baseUrl}/${path}`, {
+        method,
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data?.error?.message || `HTTP ${res.status}`;
+        if (res.status === 403 || msg.toLowerCase().includes("permission")) {
+          throw new Error(`Không có quyền Firestore (${msg}). Hãy kiểm tra Rules trong Firebase Console → Firestore → Security đã Publish với email hung.2708@gmail.com chưa.`);
+        }
+        throw new Error(`Lỗi Firestore: ${msg}`);
+      }
+      return data;
+    } catch (err) {
+      if (err.name === "AbortError") {
+        throw new Error("Kết nối máy chủ Firestore quá 12 giây. Vui lòng kiểm tra mạng.");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async loadFromFirestore() {
-    const { db, fsMod } = this.fb;
-    const snap = await fsMod.getDocs(fsMod.collection(db, "members"));
-    this.members = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const data = await this.fsRequest("members?pageSize=500");
+    this.members = Array.isArray(data.documents)
+      ? data.documents.map((doc) => {
+          const id = doc.name.split("/").pop();
+          return { id, ...fromFsFields(doc.fields) };
+        })
+      : [];
 
     if (this.isAdmin()) {
       try {
-        const q = fsMod.query(
-          fsMod.collection(db, "audit_logs"),
-          fsMod.orderBy("timestamp", "desc")
-        );
-        const logSnap = await fsMod.getDocs(q);
-        this.auditLogs = logSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const logData = await this.fsRequest("audit_logs?pageSize=100");
+        this.auditLogs = Array.isArray(logData.documents)
+          ? logData.documents
+              .map((doc) => {
+                const id = doc.name.split("/").pop();
+                return { id, ...fromFsFields(doc.fields) };
+              })
+              .sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))
+          : [];
       } catch (auditErr) {
         console.warn("Audit log read skipped:", auditErr);
         this.auditLogs = [];
@@ -235,15 +323,6 @@ class GiaPhaStore {
     }
   }
 
-  withTimeout(promise, ms = 12000, label = "Kết nối máy chủ Firestore quá thời gian") {
-    return Promise.race([
-      promise,
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error(`${label}. Vui lòng kiểm tra mạng hoặc Firestore Security Rules.`)), ms)
-      )
-    ]);
-  }
-
   async recordAudit(action, targetId, targetName, beforeData, afterData) {
     const logEntry = {
       id: "log_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -259,12 +338,10 @@ class GiaPhaStore {
 
     if (this.useFirebase) {
       try {
-        const { db, fsMod } = this.fb;
-        await this.withTimeout(
-          fsMod.setDoc(fsMod.doc(db, "audit_logs", logEntry.id), logEntry),
-          8000,
-          "Ghi nhật ký thay đổi quá thời gian"
-        );
+        await this.fsRequest(`audit_logs/${encodeURIComponent(logEntry.id)}`, {
+          method: "PATCH",
+          body: { fields: toFsFields(logEntry) }
+        });
       } catch (err) {
         console.warn("Audit log write skipped:", err);
       }
@@ -281,12 +358,10 @@ class GiaPhaStore {
     const existing = isUpdate ? this.members.find((m) => m.id === id) : null;
 
     if (this.useFirebase) {
-      const { db, fsMod } = this.fb;
-      await this.withTimeout(
-        fsMod.setDoc(fsMod.doc(db, "members", id), clean),
-        12000,
-        "Lưu thành viên lên Firestore quá thời gian"
-      );
+      await this.fsRequest(`members/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: { fields: toFsFields(clean) }
+      });
     }
 
     if (isUpdate) {
@@ -314,8 +389,10 @@ class GiaPhaStore {
           spouseIds: Array.from(new Set([...(sp.spouseIds || []), member.id]))
         };
         if (this.useFirebase) {
-          const { db, fsMod } = this.fb;
-          await fsMod.setDoc(fsMod.doc(db, "members", sp.id), updatedSp);
+          await this.fsRequest(`members/${encodeURIComponent(sp.id)}`, {
+            method: "PATCH",
+            body: { fields: toFsFields(updatedSp) }
+          });
         }
         this.members = this.members.map((m) => (m.id === sp.id ? updatedSp : m));
       }
@@ -328,8 +405,7 @@ class GiaPhaStore {
     if (!existing) return;
 
     if (this.useFirebase) {
-      const { db, fsMod } = this.fb;
-      await fsMod.deleteDoc(fsMod.doc(db, "members", id));
+      await this.fsRequest(`members/${encodeURIComponent(id)}`, { method: "DELETE" });
     }
 
     this.members = this.members.filter((m) => m.id !== id);
@@ -348,8 +424,7 @@ class GiaPhaStore {
       const target = this.members.find((m) => m.id === log.targetId);
       if (target) {
         if (this.useFirebase) {
-          const { db, fsMod } = this.fb;
-          await fsMod.deleteDoc(fsMod.doc(db, "members", log.targetId));
+          await this.fsRequest(`members/${encodeURIComponent(log.targetId)}`, { method: "DELETE" });
         }
         this.members = this.members.filter((m) => m.id !== log.targetId);
         await this.recordAudit("RESTORE", log.targetId, log.targetName, target, null);
@@ -360,8 +435,10 @@ class GiaPhaStore {
       const current = this.members.find((m) => m.id === restored.id) || null;
 
       if (this.useFirebase) {
-        const { db, fsMod } = this.fb;
-        await fsMod.setDoc(fsMod.doc(db, "members", restored.id), restored);
+        await this.fsRequest(`members/${encodeURIComponent(restored.id)}`, {
+          method: "PATCH",
+          body: { fields: toFsFields(restored) }
+        });
       }
       if (current) {
         this.members = this.members.map((m) => (m.id === restored.id ? restored : m));
@@ -383,9 +460,11 @@ class GiaPhaStore {
     }
 
     if (this.useFirebase) {
-      const { db, fsMod } = this.fb;
       for (const m of payload.members) {
-        await fsMod.setDoc(fsMod.doc(db, "members", m.id), m);
+        await this.fsRequest(`members/${encodeURIComponent(m.id)}`, {
+          method: "PATCH",
+          body: { fields: toFsFields(m) }
+        });
       }
     }
 
